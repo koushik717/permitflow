@@ -1,0 +1,279 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "description": "PermitFlow — Permit Status Change Notification Flow. Triggered by the PermitFlow C# API when a permit's status changes. Sends email to applicant, posts Teams notification, and calls back to the API to log the automation.",
+  "triggers": {
+    "manual": {
+      "type": "Request",
+      "kind": "Http",
+      "inputs": {
+        "schema": {
+          "type": "object",
+          "required": ["permitId", "applicantName", "applicantEmail", "permitType", "oldStatus", "newStatus"],
+          "properties": {
+            "permitId": {
+              "type": "integer",
+              "description": "Unique identifier of the permit application"
+            },
+            "applicantName": {
+              "type": "string",
+              "description": "Full name of the permit applicant"
+            },
+            "applicantEmail": {
+              "type": "string",
+              "description": "Email address of the applicant"
+            },
+            "permitType": {
+              "type": "string",
+              "description": "Type of permit: Building, Grading, Encroachment, SpecialEvent, FireSafety"
+            },
+            "oldStatus": {
+              "type": "string",
+              "description": "Previous permit status"
+            },
+            "newStatus": {
+              "type": "string",
+              "description": "New permit status after the change"
+            },
+            "notes": {
+              "type": "string",
+              "description": "Optional reviewer notes"
+            },
+            "reviewerName": {
+              "type": "string",
+              "description": "Name of the assigned reviewer"
+            }
+          }
+        },
+        "method": "POST"
+      },
+      "metadata": {
+        "operationMetadataId": "permit-status-change-trigger"
+      }
+    }
+  },
+  "actions": {
+    "Initialize_Status_Label": {
+      "runAfter": {},
+      "type": "InitializeVariable",
+      "inputs": {
+        "variables": [
+          {
+            "name": "StatusLabel",
+            "type": "string",
+            "value": "@{triggerBody()?['newStatus']}"
+          }
+        ]
+      }
+    },
+    "Initialize_Emoji": {
+      "runAfter": {
+        "Initialize_Status_Label": ["Succeeded"]
+      },
+      "type": "InitializeVariable",
+      "inputs": {
+        "variables": [
+          {
+            "name": "StatusEmoji",
+            "type": "string",
+            "value": "📋"
+          }
+        ]
+      }
+    },
+    "Set_Emoji_By_Status": {
+      "runAfter": {
+        "Initialize_Emoji": ["Succeeded"]
+      },
+      "type": "Switch",
+      "expression": "@triggerBody()?['newStatus']",
+      "cases": {
+        "Approved": {
+          "case": "Approved",
+          "actions": {
+            "Set_Approved_Emoji": {
+              "type": "SetVariable",
+              "inputs": {
+                "name": "StatusEmoji",
+                "value": "✅"
+              }
+            }
+          }
+        },
+        "Rejected": {
+          "case": "Rejected",
+          "actions": {
+            "Set_Rejected_Emoji": {
+              "type": "SetVariable",
+              "inputs": {
+                "name": "StatusEmoji",
+                "value": "❌"
+              }
+            }
+          }
+        },
+        "DocumentsMissing": {
+          "case": "DocumentsMissing",
+          "actions": {
+            "Set_DocsMissing_Emoji": {
+              "type": "SetVariable",
+              "inputs": {
+                "name": "StatusEmoji",
+                "value": "📄"
+              }
+            }
+          }
+        },
+        "UnderReview": {
+          "case": "UnderReview",
+          "actions": {
+            "Set_UnderReview_Emoji": {
+              "type": "SetVariable",
+              "inputs": {
+                "name": "StatusEmoji",
+                "value": "🔍"
+              }
+            }
+          }
+        }
+      },
+      "default": {
+        "actions": {}
+      }
+    },
+    "Condition_Documents_Missing": {
+      "runAfter": {
+        "Set_Emoji_By_Status": ["Succeeded"]
+      },
+      "type": "If",
+      "expression": {
+        "and": [
+          {
+            "equals": [
+              "@triggerBody()?['newStatus']",
+              "DocumentsMissing"
+            ]
+          }
+        ]
+      },
+      "actions": {
+        "Send_Documents_Missing_Email": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connectionName": "shared_office365",
+              "operationId": "SendEmailV2",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+            },
+            "parameters": {
+              "emailMessage/To": "@triggerBody()?['applicantEmail']",
+              "emailMessage/Subject": "📄 Action Required: Missing Documents — Permit #@{triggerBody()?['permitId']}",
+              "emailMessage/Body": "<html><body style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #f9fafb; padding: 20px;\"><div style=\"background: white; border-radius: 8px; padding: 32px; border-left: 4px solid #F59E0B;\"><h2 style=\"color: #1a2740; margin-top: 0;\">📄 Documents Required</h2><p>Dear <strong>@{triggerBody()?['applicantName']}</strong>,</p><p>Your <strong>@{triggerBody()?['permitType']} Permit</strong> application (Permit #@{triggerBody()?['permitId']}) requires additional documentation before it can be processed.</p><div style=\"background: #FFFBEB; border: 1px solid #F59E0B; border-radius: 6px; padding: 16px; margin: 20px 0;\"><strong>Current Status:</strong> Documents Missing<br/><strong>Assigned Reviewer:</strong> @{triggerBody()?['reviewerName']}<br/><strong>Notes:</strong> @{triggerBody()?['notes']}</div><p>Please log in to the PermitFlow portal to upload the required documents as soon as possible to avoid processing delays.</p><a href=\"http://localhost:5173/status\" style=\"display: inline-block; background: #3B82F6; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold;\">View Your Application →</a><hr style=\"border: none; border-top: 1px solid #E5E7EB; margin: 24px 0;\"><p style=\"color: #6B7280; font-size: 12px;\">This is an automated notification from the PermitFlow Enterprise Permitting &amp; Licensing System.<br/>If you have questions, contact your assigned reviewer or call (805) 555-0100.</p></div></body></html>",
+              "emailMessage/Importance": "High",
+              "emailMessage/IsHtml": true
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        }
+      },
+      "else": {
+        "actions": {
+          "Condition_Approved": {
+            "type": "If",
+            "expression": {
+              "and": [
+                {
+                  "equals": [
+                    "@triggerBody()?['newStatus']",
+                    "Approved"
+                  ]
+                }
+              ]
+            },
+            "actions": {
+              "Send_Approval_Email": {
+                "type": "ApiConnection",
+                "inputs": {
+                  "host": {
+                    "connectionName": "shared_office365",
+                    "operationId": "SendEmailV2",
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                  },
+                  "parameters": {
+                    "emailMessage/To": "@triggerBody()?['applicantEmail']",
+                    "emailMessage/Subject": "✅ Permit Approved — Permit #@{triggerBody()?['permitId']}",
+                    "emailMessage/Body": "<html><body style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #f9fafb; padding: 20px;\"><div style=\"background: white; border-radius: 8px; padding: 32px; border-left: 4px solid #10B981;\"><h2 style=\"color: #1a2740; margin-top: 0;\">✅ Your Permit Has Been Approved!</h2><p>Dear <strong>@{triggerBody()?['applicantName']}</strong>,</p><p>Congratulations! Your <strong>@{triggerBody()?['permitType']} Permit</strong> (Permit #@{triggerBody()?['permitId']}) has been <strong style=\"color: #10B981;\">approved</strong>.</p><div style=\"background: #ECFDF5; border: 1px solid #10B981; border-radius: 6px; padding: 16px; margin: 20px 0;\"><strong>Permit ID:</strong> #@{triggerBody()?['permitId']}<br/><strong>Permit Type:</strong> @{triggerBody()?['permitType']}<br/><strong>Approved By:</strong> @{triggerBody()?['reviewerName']}</div><p>You may now proceed with your project as outlined in your application. Please keep this permit number for your records.</p><a href=\"http://localhost:5173/status\" style=\"display: inline-block; background: #10B981; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold;\">View Approved Permit →</a><hr style=\"border: none; border-top: 1px solid #E5E7EB; margin: 24px 0;\"><p style=\"color: #6B7280; font-size: 12px;\">PermitFlow Enterprise Permitting &amp; Licensing System</p></div></body></html>",
+                    "emailMessage/IsHtml": true
+                  },
+                  "authentication": "@parameters('$authentication')"
+                }
+              }
+            },
+            "else": {
+              "actions": {
+                "Send_Status_Update_Email": {
+                  "type": "ApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "SendEmailV2",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "emailMessage/To": "@triggerBody()?['applicantEmail']",
+                      "emailMessage/Subject": "@{variables('StatusEmoji')} Permit Status Update — Permit #@{triggerBody()?['permitId']}",
+                      "emailMessage/Body": "<html><body style=\"font-family: Arial, sans-serif;\"><p>Dear @{triggerBody()?['applicantName']},</p><p>Your permit (#@{triggerBody()?['permitId']}) status has been updated to: <strong>@{triggerBody()?['newStatus']}</strong></p><p>Log in to check details: <a href=\"http://localhost:5173/status\">PermitFlow Portal</a></p></body></html>",
+                      "emailMessage/IsHtml": true
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Log_Automation_to_API": {
+      "runAfter": {
+        "Condition_Documents_Missing": ["Succeeded", "Failed", "Skipped", "TimedOut"]
+      },
+      "type": "Http",
+      "inputs": {
+        "method": "POST",
+        "uri": "http://localhost:5000/api/permits/@{triggerBody()?['permitId']}/notify",
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Automation-Source": "PowerAutomate"
+        },
+        "body": {
+          "action": "StatusChangeNotificationSent",
+          "newStatus": "@{triggerBody()?['newStatus']}",
+          "automatedBy": "PowerAutomate",
+          "details": "Email notification sent to @{triggerBody()?['applicantEmail']} for status change @{triggerBody()?['oldStatus']} → @{triggerBody()?['newStatus']}"
+        }
+      }
+    },
+    "HTTP_Response": {
+      "runAfter": {
+        "Log_Automation_to_API": ["Succeeded", "Failed", "Skipped", "TimedOut"]
+      },
+      "type": "Response",
+      "kind": "Http",
+      "inputs": {
+        "statusCode": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "status": "processed",
+          "permitId": "@{triggerBody()?['permitId']}",
+          "notificationSent": true,
+          "newStatus": "@{triggerBody()?['newStatus']}",
+          "processedAt": "@{utcNow()}"
+        }
+      }
+    }
+  },
+  "outputs": {}
+}

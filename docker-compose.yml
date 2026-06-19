@@ -1,0 +1,131 @@
+version: "3.9"
+
+# ============================================================
+# PermitFlow — Docker Compose Stack
+# Services: SQL Server 2022 + C# .NET 8 API + Python AI Agent
+# (React frontend runs via `npm run dev` in development)
+#
+# Usage:
+#   cp .env.example .env          # fill in OPENAI_API_KEY
+#   docker-compose up --build     # start all services
+#   docker-compose logs -f api    # tail API logs
+# ============================================================
+
+services:
+
+  # ── SQL Server 2022 Developer Edition ───────────────────────────────────────
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: permitflow-sqlserver
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${SQL_SA_PASSWORD:-PermitFlow_Dev_2024!}"
+      MSSQL_PID: "Developer"
+      MSSQL_TCP_PORT: 1433
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - >
+          /opt/mssql-tools18/bin/sqlcmd
+          -S localhost -U sa
+          -P "$$MSSQL_SA_PASSWORD"
+          -Q "SELECT 1"
+          -No
+          || exit 1
+      interval: 15s
+      timeout: 10s
+      retries: 12
+      start_period: 45s    # SQL Server needs extra time on first start
+    networks:
+      - permitflow-net
+
+  # ── C# .NET 8 ASP.NET Core Web API ─────────────────────────────────────────
+  api:
+    build:
+      context: ./backend
+      dockerfile: PermitFlow.Api/Dockerfile
+      target: runtime
+    container_name: permitflow-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: "Development"
+      ASPNETCORE_URLS: "http://+:8080"
+      ConnectionStrings__DefaultConnection: >-
+        Server=sqlserver,1433;
+        Database=PermitFlowDB;
+        User Id=sa;
+        Password=${SQL_SA_PASSWORD:-PermitFlow_Dev_2024!};
+        TrustServerCertificate=True;
+        MultipleActiveResultSets=True;
+        Connection Timeout=30;
+      PowerAutomate__WebhookUrl: "${POWER_AUTOMATE_WEBHOOK_URL:-}"
+      Serilog__MinimumLevel__Default: "Information"
+    ports:
+      - "5000:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - permitflow-net
+    labels:
+      - "com.permitflow.service=api"
+      - "com.permitflow.description=ASP.NET Core 8 Web API - EP&L Backend"
+
+  # ── Python FastAPI + LangGraph AI Agent ─────────────────────────────────────
+  ai-agent:
+    build:
+      context: ./ai-agent
+      dockerfile: Dockerfile
+    container_name: permitflow-ai-agent
+    restart: unless-stopped
+    environment:
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      PERMIT_API_BASE_URL: "http://api:8080"
+      LOG_LEVEL: "INFO"
+    ports:
+      - "8000:8000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - permitflow-net
+    labels:
+      - "com.permitflow.service=ai-agent"
+      - "com.permitflow.description=LangGraph AI intake classification agent"
+
+  # ── Optional: pgAdmin-style SQL Server Management ───────────────────────────
+  # Uncomment if you want a web-based DB UI:
+  # cloudbeaver:
+  #   image: dbeaver/cloudbeaver:latest
+  #   container_name: permitflow-dbeaver
+  #   ports:
+  #     - "8978:8978"
+  #   networks:
+  #     - permitflow-net
+
+volumes:
+  sqlserver_data:
+    name: permitflow_sqlserver_data
+
+networks:
+  permitflow-net:
+    name: permitflow-network
+    driver: bridge

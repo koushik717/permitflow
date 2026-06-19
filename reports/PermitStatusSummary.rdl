@@ -1,0 +1,505 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition"
+        xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="PermitFlowDS">
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>Data Source=localhost;Initial Catalog=PermitFlowDB;Integrated Security=True;TrustServerCertificate=True</ConnectString>
+      </ConnectionProperties>
+      <rd:SecurityType>Integrated</rd:SecurityType>
+      <rd:DataSourceID>df8b2f3a-1c4e-4a8b-b23f-9e7d5f1a2c3b</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="PermitSummaryDS">
+      <Query>
+        <DataSourceName>PermitFlowDS</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@StartDate">
+            <Value>=Parameters!StartDate.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@EndDate">
+            <Value>=Parameters!EndDate.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>
+SELECT
+    pa.PermitType,
+    pa.[Status]                                   AS PermitStatus,
+    COUNT(*)                                      AS PermitCount,
+    AVG(CAST(pa.ProcessingDays AS FLOAT))         AS AvgProcessingDays,
+    MIN(pa.ProcessingDays)                        AS MinDays,
+    MAX(pa.ProcessingDays)                        AS MaxDays,
+    SUM(CASE WHEN wl.AutomatedBy IS NOT NULL THEN 1 ELSE 0 END) AS AutomatedActions,
+    COUNT(wl.Id)                                  AS TotalActions
+FROM dbo.PermitApplications pa
+LEFT JOIN dbo.WorkflowLog wl ON wl.PermitId = pa.Id
+WHERE pa.IsDeleted = 0
+  AND pa.SubmittedDate >= @StartDate
+  AND pa.SubmittedDate &lt;= DATEADD(day, 1, @EndDate)
+GROUP BY pa.PermitType, pa.[Status]
+ORDER BY pa.PermitType, pa.[Status];
+        </CommandText>
+      </Query>
+      <Fields>
+        <Field Name="PermitType">
+          <DataField>PermitType</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="PermitStatus">
+          <DataField>PermitStatus</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="PermitCount">
+          <DataField>PermitCount</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="AvgProcessingDays">
+          <DataField>AvgProcessingDays</DataField>
+          <rd:TypeName>System.Double</rd:TypeName>
+        </Field>
+        <Field Name="MinDays">
+          <DataField>MinDays</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="MaxDays">
+          <DataField>MaxDays</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="AutomatedActions">
+          <DataField>AutomatedActions</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="TotalActions">
+          <DataField>TotalActions</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="TotalsDS">
+      <Query>
+        <DataSourceName>PermitFlowDS</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@StartDate">
+            <Value>=Parameters!StartDate.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@EndDate">
+            <Value>=Parameters!EndDate.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>
+SELECT
+    COUNT(*)                                                      AS TotalPermits,
+    SUM(CASE WHEN [Status] = 'Approved' THEN 1 ELSE 0 END)       AS TotalApproved,
+    SUM(CASE WHEN [Status] = 'Rejected' THEN 1 ELSE 0 END)       AS TotalRejected,
+    SUM(CASE WHEN [Status] IN ('Submitted','UnderReview','DocumentsMissing') THEN 1 ELSE 0 END) AS TotalPending,
+    AVG(CAST(ProcessingDays AS FLOAT))                            AS OverallAvgDays
+FROM dbo.PermitApplications
+WHERE IsDeleted = 0
+  AND SubmittedDate >= @StartDate
+  AND SubmittedDate &lt;= DATEADD(day, 1, @EndDate);
+        </CommandText>
+      </Query>
+      <Fields>
+        <Field Name="TotalPermits"><DataField>TotalPermits</DataField><rd:TypeName>System.Int32</rd:TypeName></Field>
+        <Field Name="TotalApproved"><DataField>TotalApproved</DataField><rd:TypeName>System.Int32</rd:TypeName></Field>
+        <Field Name="TotalRejected"><DataField>TotalRejected</DataField><rd:TypeName>System.Int32</rd:TypeName></Field>
+        <Field Name="TotalPending"><DataField>TotalPending</DataField><rd:TypeName>System.Int32</rd:TypeName></Field>
+        <Field Name="OverallAvgDays"><DataField>OverallAvgDays</DataField><rd:TypeName>System.Double</rd:TypeName></Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportParameters>
+    <ReportParameter Name="StartDate">
+      <DataType>DateTime</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=DateSerial(Year(Now()), Month(Now()) - 3, 1)</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Start Date</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="EndDate">
+      <DataType>DateTime</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=Now()</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>End Date</Prompt>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <!-- ============================================================ -->
+          <!-- REPORT HEADER TEXTBOX -->
+          <!-- ============================================================ -->
+          <Textbox Name="ReportTitle">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>PermitFlow — Permit Status Summary Report</Value>
+                    <Style>
+                      <FontFamily>Calibri</FontFamily>
+                      <FontSize>18pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#1a2740</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+              </Paragraph>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=FORMAT(Parameters!StartDate.Value, "MMMM d, yyyy") &amp; " – " &amp; FORMAT(Parameters!EndDate.Value, "MMMM d, yyyy")</Value>
+                    <Style>
+                      <FontFamily>Calibri</FontFamily>
+                      <FontSize>11pt</FontSize>
+                      <Color>#6B7280</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+              </Paragraph>
+            </Paragraphs>
+            <Style>
+              <Border>
+                <Color>#3B82F6</Color>
+                <Style>Solid</Style>
+                <Width>2pt</Width>
+              </Border>
+              <BackgroundColor>#F0F7FF</BackgroundColor>
+              <PaddingLeft>10pt</PaddingLeft>
+              <PaddingTop>8pt</PaddingTop>
+              <PaddingBottom>8pt</PaddingBottom>
+            </Style>
+            <Top>0.1in</Top>
+            <Left>0.1in</Left>
+            <Height>0.7in</Height>
+            <Width>9in</Width>
+          </Textbox>
+
+          <!-- ============================================================ -->
+          <!-- SUMMARY KPI ROW (4 Cards) -->
+          <!-- ============================================================ -->
+          <Textbox Name="KPI_Total">
+            <CanGrow>true</CanGrow>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=First(Fields!TotalPermits.Value, "TotalsDS")</Value>
+                    <Style><FontSize>22pt</FontSize><FontWeight>Bold</FontWeight><Color>#1a2740</Color></Style>
+                  </TextRun>
+                </TextRuns>
+                <Style><TextAlign>Center</TextAlign></Style>
+              </Paragraph>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>Total Permits</Value>
+                    <Style><FontSize>9pt</FontSize><Color>#6B7280</Color></Style>
+                  </TextRun>
+                </TextRuns>
+                <Style><TextAlign>Center</TextAlign></Style>
+              </Paragraph>
+            </Paragraphs>
+            <Style>
+              <BackgroundColor>#FFFFFF</BackgroundColor>
+              <Border><Style>Solid</Style><Color>#E5E7EB</Color><Width>1pt</Width></Border>
+              <PaddingTop>8pt</PaddingTop><PaddingBottom>8pt</PaddingBottom>
+            </Style>
+            <Top>1.0in</Top><Left>0.1in</Left><Height>0.7in</Height><Width>2.1in</Width>
+          </Textbox>
+
+          <Textbox Name="KPI_Approved">
+            <CanGrow>true</CanGrow>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=First(Fields!TotalApproved.Value, "TotalsDS")</Value>
+                    <Style><FontSize>22pt</FontSize><FontWeight>Bold</FontWeight><Color>#10B981</Color></Style>
+                  </TextRun>
+                </TextRuns>
+                <Style><TextAlign>Center</TextAlign></Style>
+              </Paragraph>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>Approved</Value>
+                    <Style><FontSize>9pt</FontSize><Color>#6B7280</Color></Style>
+                  </TextRun>
+                </TextRuns>
+                <Style><TextAlign>Center</TextAlign></Style>
+              </Paragraph>
+            </Paragraphs>
+            <Style>
+              <BackgroundColor>#ECFDF5</BackgroundColor>
+              <Border><Style>Solid</Style><Color>#10B981</Color><Width>1pt</Width></Border>
+              <PaddingTop>8pt</PaddingTop><PaddingBottom>8pt</PaddingBottom>
+            </Style>
+            <Top>1.0in</Top><Left>2.4in</Left><Height>0.7in</Height><Width>2.1in</Width>
+          </Textbox>
+
+          <Textbox Name="KPI_Pending">
+            <CanGrow>true</CanGrow>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=First(Fields!TotalPending.Value, "TotalsDS")</Value>
+                    <Style><FontSize>22pt</FontSize><FontWeight>Bold</FontWeight><Color>#F59E0B</Color></Style>
+                  </TextRun>
+                </TextRuns>
+                <Style><TextAlign>Center</TextAlign></Style>
+              </Paragraph>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>Pending Review</Value>
+                    <Style><FontSize>9pt</FontSize><Color>#6B7280</Color></Style>
+                  </TextRun>
+                </TextRuns>
+                <Style><TextAlign>Center</TextAlign></Style>
+              </Paragraph>
+            </Paragraphs>
+            <Style>
+              <BackgroundColor>#FFFBEB</BackgroundColor>
+              <Border><Style>Solid</Style><Color>#F59E0B</Color><Width>1pt</Width></Border>
+              <PaddingTop>8pt</PaddingTop><PaddingBottom>8pt</PaddingBottom>
+            </Style>
+            <Top>1.0in</Top><Left>4.7in</Left><Height>0.7in</Height><Width>2.1in</Width>
+          </Textbox>
+
+          <Textbox Name="KPI_AvgDays">
+            <CanGrow>true</CanGrow>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=FORMAT(First(Fields!OverallAvgDays.Value, "TotalsDS"), "N1") &amp; " days"</Value>
+                    <Style><FontSize>18pt</FontSize><FontWeight>Bold</FontWeight><Color>#3B82F6</Color></Style>
+                  </TextRun>
+                </TextRuns>
+                <Style><TextAlign>Center</TextAlign></Style>
+              </Paragraph>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>Avg Processing Time</Value>
+                    <Style><FontSize>9pt</FontSize><Color>#6B7280</Color></Style>
+                  </TextRun>
+                </TextRuns>
+                <Style><TextAlign>Center</TextAlign></Style>
+              </Paragraph>
+            </Paragraphs>
+            <Style>
+              <BackgroundColor>#EFF6FF</BackgroundColor>
+              <Border><Style>Solid</Style><Color>#3B82F6</Color><Width>1pt</Width></Border>
+              <PaddingTop>8pt</PaddingTop><PaddingBottom>8pt</PaddingBottom>
+            </Style>
+            <Top>1.0in</Top><Left>7.0in</Left><Height>0.7in</Height><Width>2.1in</Width>
+          </Textbox>
+
+          <!-- ============================================================ -->
+          <!-- MAIN DATA TABLE: Grouped by Permit Type then Status -->
+          <!-- ============================================================ -->
+          <Tablix Name="PermitSummaryTable">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn><Width>1.5in</Width></TablixColumn>
+                <TablixColumn><Width>1.5in</Width></TablixColumn>
+                <TablixColumn><Width>1.0in</Width></TablixColumn>
+                <TablixColumn><Width>1.4in</Width></TablixColumn>
+                <TablixColumn><Width>1.0in</Width></TablixColumn>
+                <TablixColumn><Width>1.0in</Width></TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <!-- Header Row -->
+                <TablixRow>
+                  <Height>0.3in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Hdr_PermitType"><Paragraphs><Paragraph><TextRuns><TextRun><Value>Permit Type</Value><Style><FontWeight>Bold</FontWeight><Color>White</Color></Style></TextRun></TextRuns></Paragraph></Paragraphs><Style><BackgroundColor>#1a2740</BackgroundColor><PaddingLeft>4pt</PaddingLeft><VerticalAlign>Middle</VerticalAlign></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Hdr_Status"><Paragraphs><Paragraph><TextRuns><TextRun><Value>Status</Value><Style><FontWeight>Bold</FontWeight><Color>White</Color></Style></TextRun></TextRuns></Paragraph></Paragraphs><Style><BackgroundColor>#1a2740</BackgroundColor><PaddingLeft>4pt</PaddingLeft><VerticalAlign>Middle</VerticalAlign></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Hdr_Count"><Paragraphs><Paragraph><TextRuns><TextRun><Value>Count</Value><Style><FontWeight>Bold</FontWeight><Color>White</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><BackgroundColor>#1a2740</BackgroundColor><VerticalAlign>Middle</VerticalAlign></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Hdr_AvgDays"><Paragraphs><Paragraph><TextRuns><TextRun><Value>Avg Processing Days</Value><Style><FontWeight>Bold</FontWeight><Color>White</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><BackgroundColor>#1a2740</BackgroundColor><VerticalAlign>Middle</VerticalAlign></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Hdr_Min"><Paragraphs><Paragraph><TextRuns><TextRun><Value>Min Days</Value><Style><FontWeight>Bold</FontWeight><Color>White</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><BackgroundColor>#1a2740</BackgroundColor><VerticalAlign>Middle</VerticalAlign></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Hdr_Max"><Paragraphs><Paragraph><TextRuns><TextRun><Value>Max Days</Value><Style><FontWeight>Bold</FontWeight><Color>White</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><BackgroundColor>#1a2740</BackgroundColor><VerticalAlign>Middle</VerticalAlign></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <!-- Data Row -->
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Col_PermitType"><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Fields!PermitType.Value</Value></TextRun></TextRuns></Paragraph></Paragraphs><Style><PaddingLeft>4pt</PaddingLeft><VerticalAlign>Middle</VerticalAlign></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Col_Status">
+                          <Paragraphs><Paragraph><TextRuns><TextRun><Value>=Fields!PermitStatus.Value</Value>
+                            <Style>
+                              <Color>=Switch(Fields!PermitStatus.Value = "Approved", "#10B981", Fields!PermitStatus.Value = "Rejected", "#EF4444", Fields!PermitStatus.Value = "DocumentsMissing", "#F59E0B", Fields!PermitStatus.Value = "Submitted", "#3B82F6", True, "#6B7280")</Color>
+                              <FontWeight>Bold</FontWeight>
+                            </Style>
+                          </TextRun></TextRuns></Paragraph></Paragraphs>
+                          <Style><PaddingLeft>4pt</PaddingLeft><VerticalAlign>Middle</VerticalAlign></Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Col_Count"><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Fields!PermitCount.Value</Value></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><VerticalAlign>Middle</VerticalAlign></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Col_AvgDays"><Paragraphs><Paragraph><TextRuns><TextRun><Value>=IIF(IsNothing(Fields!AvgProcessingDays.Value), "N/A", FORMAT(Fields!AvgProcessingDays.Value, "N1"))</Value></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><VerticalAlign>Middle</VerticalAlign></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Col_Min"><Paragraphs><Paragraph><TextRuns><TextRun><Value>=IIF(IsNothing(Fields!MinDays.Value), "—", Fields!MinDays.Value)</Value></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><VerticalAlign>Middle</VerticalAlign></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Col_Max"><Paragraphs><Paragraph><TextRuns><TextRun><Value>=IIF(IsNothing(Fields!MaxDays.Value), "—", Fields!MaxDays.Value)</Value></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><VerticalAlign>Middle</VerticalAlign></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <!-- Subtotal Row per Permit Type Group -->
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell ColSpan="2">
+                      <CellContents>
+                        <Textbox Name="SubtotalLabel"><Paragraphs><Paragraph><TextRuns><TextRun><Value>="Subtotal — " &amp; Fields!PermitType.Value</Value><Style><FontWeight>Bold</FontWeight><FontStyle>Italic</FontStyle></Style></TextRun></TextRuns></Paragraph></Paragraphs><Style><BackgroundColor>#F3F4F6</BackgroundColor><PaddingLeft>4pt</PaddingLeft></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="SubtotalCount"><Paragraphs><Paragraph><TextRuns><TextRun><Value>=SUM(Fields!PermitCount.Value)</Value><Style><FontWeight>Bold</FontWeight></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><BackgroundColor>#F3F4F6</BackgroundColor></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="SubtotalAvg"><Paragraphs><Paragraph><TextRuns><TextRun><Value>=FORMAT(AVG(Fields!AvgProcessingDays.Value), "N1")</Value><Style><FontWeight>Bold</FontWeight></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><BackgroundColor>#F3F4F6</BackgroundColor></Style></Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell><CellContents><Textbox Name="Sub_MinBlank"><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value></TextRun></TextRuns></Paragraph></Paragraphs><Style><BackgroundColor>#F3F4F6</BackgroundColor></Style></Textbox></CellContents></TablixCell>
+                    <TablixCell><CellContents><Textbox Name="Sub_MaxBlank"><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value></TextRun></TextRuns></Paragraph></Paragraphs><Style><BackgroundColor>#F3F4F6</BackgroundColor></Style></Textbox></CellContents></TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember /><TablixMember /><TablixMember /><TablixMember /><TablixMember /><TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <TablixHeader><Size>1.5in</Size><CellContents><Textbox Name="GrpHdr_Type"><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Fields!PermitType.Value</Value><Style><FontWeight>Bold</FontWeight></Style></TextRun></TextRuns></Paragraph></Paragraphs></Textbox></CellContents></TablixHeader>
+                  <Group Name="PermitTypeGroup"><GroupExpressions><GroupExpression>=Fields!PermitType.Value</GroupExpression></GroupExpressions></Group>
+                  <TablixMembers>
+                    <TablixMember>
+                      <Group Name="StatusGroup"><GroupExpressions><GroupExpression>=Fields!PermitStatus.Value</GroupExpression></GroupExpressions></Group>
+                    </TablixMember>
+                    <TablixMember>
+                      <Group Name="PermitTypeSubtotal"><GroupExpressions><GroupExpression>=Fields!PermitType.Value</GroupExpression></GroupExpressions></Group>
+                      <KeepTogether>true</KeepTogether>
+                    </TablixMember>
+                  </TablixMembers>
+                  <SortExpressions><SortExpression><Value>=Fields!PermitType.Value</Value></SortExpression></SortExpressions>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>PermitSummaryDS</DataSetName>
+            <Top>1.9in</Top>
+            <Left>0.1in</Left>
+            <Height>3in</Height>
+            <Width>9in</Width>
+            <Style>
+              <Border><Style>Solid</Style><Color>#E5E7EB</Color></Border>
+            </Style>
+          </Tablix>
+
+          <!-- ============================================================ -->
+          <!-- REPORT FOOTER -->
+          <!-- ============================================================ -->
+          <Textbox Name="ReportFooter">
+            <CanGrow>true</CanGrow>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>="Generated by PermitFlow EP&amp;L System | " &amp; FORMAT(Now(), "MMMM d, yyyy h:mm tt") &amp; " | Confidential — Internal Use Only"</Value>
+                    <Style><FontSize>8pt</FontSize><Color>#9CA3AF</Color></Style>
+                  </TextRun>
+                </TextRuns>
+                <Style><TextAlign>Center</TextAlign></Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>5.2in</Top>
+            <Left>0.1in</Left>
+            <Height>0.25in</Height>
+            <Width>9in</Width>
+          </Textbox>
+
+        </ReportItems>
+        <Height>5.6in</Height>
+        <Style>
+          <BackgroundColor>White</BackgroundColor>
+        </Style>
+      </Body>
+      <Width>9.2in</Width>
+      <Page>
+        <PageHeight>11in</PageHeight>
+        <PageWidth>9.5in</PageWidth>
+        <LeftMargin>0.25in</LeftMargin>
+        <RightMargin>0.25in</RightMargin>
+        <TopMargin>0.25in</TopMargin>
+        <BottomMargin>0.25in</BottomMargin>
+        <Style />
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>pf-permit-status-summary-v1</rd:ReportID>
+</Report>

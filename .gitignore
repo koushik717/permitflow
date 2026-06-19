@@ -1,0 +1,45 @@
+.env
+*.user
+.DS_Store
+Thumbs.db
+
+# C# / .NET
+backend/**/bin/
+backend/**/obj/
+backend/**/*.user
+backend/**/*.suo
+backend/.vs/
+backend/**/*.log
+
+# Python
+ai-agent/__pycache__/
+ai-agent/**/__pycache__/
+ai-agent/*.pyc
+ai-agent/.pytest_cache/
+ai-agent/.venv/
+ai-agent/venv/
+ai-agent/.env
+
+# Node / React
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+
+# Docker
+*.override.yml
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+logs/
+
+# Database files (local SQL Server)
+*.mdf
+*.ldf
+*.ndf
